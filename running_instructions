@@ -1,0 +1,15 @@
+# Build the Docker image
+docker build -t flask-minio-app .
+
+# Run the container
+docker run -d -p 5000:5000 \
+  -e MINIO_ENDPOINT=minio:9000 \
+  -e MINIO_ACCESS_KEY=minioadmin \
+  -e MINIO_SECRET_KEY=minioadmin \
+  -e BUCKET_NAME=analytics-data \
+  --name flask-minio-app \
+  flask-minio-app
+
+
+curl http://localhost:5000/health
+curl http://localhost:5000/storage/health
