@@ -1,14 +1,28 @@
+# Stage 1: Build the application
+
+FROM python:3.11-slim AS builder
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential curl && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+
+# Stage 2: Create the final image
+
 FROM python:3.11-slim
 
 WORKDIR /app
 
-RUN useradd -m admin && chown -R admin:admin /app
-
-COPY requirements.txt .
-RUN pip install --no-cache-dir --prefix=/usr/local -r requirements.txt
-
+COPY --from=builder /install /usr/local
 COPY . .
 
+RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+
+VOLUME /app/data
+
+RUN useradd -m admin && chown -R admin:admin /app
 USER admin
 
 EXPOSE 8000
