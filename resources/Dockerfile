@@ -17,7 +17,7 @@ ENV PATH="/opt/venv/bin:$PATH"
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt 
-    
+
 # Final runtime stage
 FROM python:3.14-slim AS runtime
 
@@ -44,7 +44,7 @@ EXPOSE 5000
 # Configure health checks
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
     CMD curl -f http://localhost:8000/health && \
-        curl -f http://localhost:8000/health/storage || exit 1
+        curl -f http://localhost:8000/storage/health || exit 1
 
 # Run with Gunicorn
 CMD ["gunicorn", \
