@@ -18,6 +18,14 @@ MINIO_ACCESS_KEY = os.getenv('MINIO_ACCESS_KEY', 'minioadmin')
 MINIO_SECRET_KEY = os.getenv('MINIO_SECRET_KEY', 'minioadmin')
 BUCKET_NAME = os.getenv('BUCKET_NAME', 'analytics-data')
 
+# Performance tuning
+MAX_POOL_CONNECTIONS = int(os.getenv('MAX_POOL_CONNECTIONS', '50'))
+CONNECT_TIMEOUT = int(os.getenv('S3_CONNECT_TIMEOUT', '5'))
+READ_TIMEOUT = int(os.getenv('S3_READ_TIMEOUT', '30'))
+
+# Global S3 client - created once and reused
+# FIX: This eliminates the inefficiency of creating a new client per request
+s3_client = None
 
 def get_s3_client():
     """
