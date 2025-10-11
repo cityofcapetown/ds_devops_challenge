@@ -1,12 +1,58 @@
-FROM python:3.9
+# Multi-stage build - smaller image size
+FROM python:3.14-slim AS builder
 
-RUN apt-get update && apt-get install -y build-essential && apt install python3-dev libpq-dev -y
+# Install build dependencies
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    build-essential \
+    python3-dev \
+    libpq-dev && \
+    rm -rf /var/lib/apt/lists/*
 
+# Create a virtual environment
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+# Copy and install Python dependencies
+COPY requirements.txt .
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r requirements.txt 
+    
+# Final runtime stage
+FROM python:3.14-slim AS runtime
+
+# Create a non-root user
+RUN groupadd -r appuser && \
+    useradd -r -g appuser -u 1001 -m -s /sbin/nologin appuser
+
+# Copy virtual env from build stage
+COPY --from=builder /opt/venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+# Set working dir
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip3 install -r requirements.txt
+# Copy app files
+COPY --chown=appuser:appuser flask_app.py .
 
-COPY flask_app.py .
+# Switch to non-root user
+USER appuser 
 
-CMD [ "python3", "flask_app.py" ]
+# Expose port
+EXPOSE 5000
+
+# Configure health checks
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+    CMD curl -f http://localhost:8000/health && \
+        curl -f http://localhost:8000/health/storage || exit 1
+
+# Run with Gunicorn
+CMD ["gunicorn", \
+     "--bind", "0.0.0.0:5000", \
+     "--workers", "4", \
+     "--threads", "2", \
+     "--timeout", "60", \
+     "--access-logfile", "-", \
+     "--error-logfile", "-", \
+     "--log-level", "info", \
+     "flask_app:app"]
