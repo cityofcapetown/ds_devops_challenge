@@ -9,4 +9,4 @@ venv/
 
 # Byte-compiled / cache files
 __pycache__/
-.pytest_cache/
+.pytest_cache
