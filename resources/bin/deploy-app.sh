@@ -25,30 +25,15 @@ MINIO_API_PORT="${MINIO_API_PORT:-9000}"
 MINIO_CONSOLE_PORT="${MINIO_CONSOLE_PORT:-9001}"
 
 
-# Helper functions
+# Logging
 
-function log() {
-    echo "[`date '+%Y-%m-%d %H:%M:%S'`] $*"
-}
+log() { echo "[`date '+%Y-%m-%d %H:%M:%S'`] $*"; }
 
-function check_container_health() {
-    local container=$1
-    local url=$2
-    local retries=20
-    local wait=3
+# Call and run test.sh
 
-    for i in $(seq 1 $retries); do
-        if curl -f "$url" >/dev/null 2>&1; then
-            log "$container is healthy."
-            return 0
-        else
-            log "Waiting for $container to become healthy... ($i/$retries)"
-            sleep $wait
-        fi
-    done
-    log "ERROR: $container did not become healthy after $((retries*wait)) seconds."
-    exit 1
-}
+log "Running pre-deployment tests..."
+[ -x ./bin/test.sh ] || { log "test.sh not found or not executable"; exit 1; }
+./bin/test.sh
 
 # Create Network
 
@@ -90,14 +75,17 @@ fi
 
 # Build myapp image from Dockerfile
 
-log "Building myapp Docker image from Dockerfile..."
+log "Building myapp Docker image from Dockerfile"
 docker build --pull -t "$DATA_APP_IMAGE" -f Dockerfile .
 
 
 # Start myapp container
 
-if ! docker ps -a --format '{{.Names}}' | grep -q "^${DATA_APP_CONTAINER}$"; then
-    log "Starting myapp container..."
+if docker ps -a --format '{{.Names}}' | grep -q "^${DATA_APP_CONTAINER}$"; then
+    log "Starting existing myapp container if stopped"
+    docker start "$DATA_APP_CONTAINER"
+else
+    log "Creating new myapp container..."
     docker run -d \
         --name "$DATA_APP_CONTAINER" \
         --network "$NETWORK_NAME" \
@@ -107,17 +95,21 @@ if ! docker ps -a --format '{{.Names}}' | grep -q "^${DATA_APP_CONTAINER}$"; the
         -e MINIO_SECRET_KEY="$MINIO_SECRET_KEY" \
         -e BUCKET_NAME="$BUCKET_NAME" \
         "$DATA_APP_IMAGE"
-else
-    log "myapp container already exists, starting if stopped..."
-    docker start "$DATA_APP_CONTAINER"
 fi
 
+# Call and run health-check.sh to verify deployment
 
-# Verify Health
+log "Running post-deployment health checks..."
+[ -x ./bin/health-check.sh ] || { log "health-check.sh not found or not executable"; exit 1; }
+./bin/health-check.sh || { 
+    log "Deployment failed health checks. Rolling back myapp..."
+    docker stop "$DATA_APP_CONTAINER"
+    exit 1
+}
 
-log "Verifying health of services..."
-check_container_health "$MINIO_CONTAINER" "http://localhost:$MINIO_API_PORT/minio/health/live"
-check_container_health "$DATA_APP_CONTAINER" "http://localhost:$DATA_APP_PORT/health"
-check_container_health "$DATA_APP_CONTAINER" "http://localhost:$DATA_APP_PORT/storage/health"
+# Cleanup
 
-log "All services are running and healthy"
+log "Removing unused Docker images..."
+docker image prune -f
+
+log "Deployment completed successfully!"
