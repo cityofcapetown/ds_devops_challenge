@@ -170,3 +170,49 @@ cd <repository-name>
 - Scripts should include proper shebang lines (`#!/bin/bash`)
 
 **Good luck! We're excited to see your approach to solving these challenges.**
+
+ - Architecture diagram
+   
+ [myapp:8000] --> [analytics-net] --> [MinIO:9000/9001 (volume: minio-data)]  
+   
+           ______________________
+           │    myapp           │
+           │ (Port 8000)        │
+]          └─────────┬──────────┘
+                     │
+                     │ Docker Network: analytics-net
+                     ▼
+           ┌─────────────────────┐
+           │       MinIO         │
+           │  API: 9000          │
+           │  Console: 9001      │
+           │  Volume: minio-data │
+           └─────────────────────┘
+
+   
+- Environment variables documentation
+
+NETWORK_NAME="analytics-net"
+MINIO_CONTAINER="minio"
+DATA_APP_CONTAINER="myapp"
+MINIO_VOLUME="minio-data"
+DATA_APP_IMAGE="dockerfile:latest"
+MINIO_ENDPOINT="${MINIO_ENDPOINT:-minio:9000}"
+MINIO_ACCESS_KEY="${MINIO_ACCESS_KEY:-minioadmin}"
+MINIO_SECRET_KEY="${MINIO_SECRET_KEY:-minioadmin}"
+BUCKET_NAME="${BUCKET_NAME:-analytics-data}"
+DATA_APP_PORT="${DATA_APP_PORT:-8000}"
+MINIO_API_PORT="${MINIO_API_PORT:-9000}"
+MINIO_CONSOLE_PORT="${MINIO_CONSOLE_PORT:-9001}"
+
+- Script usage instructions
+
+./bin/deploy.sh ---------> Deploys entire stack
+./bin/test.sh   ---------> Run linting and unit tests
+./bin/health-check.sh ---> Verify deployment
+
+- Any assumptions you made during implementation
+
+I assumed the following as I was building;
+   - that it was a Single-node deployment not a cluster  
+   - that WSL is acceptable for build and test
