@@ -1,7 +1,7 @@
 #!/bin/bash
 
 #===============================================================================
-# Data Analytics Hub - Orchestrate Services
+# Orchestrate Services
 # Setup infrastructure and build images
 #===============================================================================
 
