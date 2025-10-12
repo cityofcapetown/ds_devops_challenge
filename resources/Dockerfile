@@ -6,6 +6,7 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends \
     build-essential \
     python3-dev \
+    curl \
     libpq-dev && \
     rm -rf /var/lib/apt/lists/*
 
@@ -20,6 +21,11 @@ RUN pip install --no-cache-dir --upgrade pip && \
 
 # Final runtime stage
 FROM python:3.14-slim AS runtime
+
+# Install runtime dependencies (curl for healthchecks)
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends curl && \
+    rm -rf /var/lib/apt/lists/*
 
 # Create a non-root user
 RUN groupadd -r appuser && \
@@ -39,20 +45,20 @@ COPY --chown=appuser:appuser flask_app.py .
 USER appuser 
 
 # Expose port
-EXPOSE 5000
+EXPOSE 8000
 
 # Configure health checks
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD curl -f http://localhost:8000/health && \
-        curl -f http://localhost:8000/storage/health || exit 1
+    CMD curl -f http://0.0.0.0:8000/health && \
+        curl -f http://0.0.0.0:8000/storage/health || exit 1
 
 # Run with Gunicorn
 CMD ["gunicorn", \
-     "--bind", "0.0.0.0:5000", \
+     "--bind", "0.0.0.0:8000", \
      "--workers", "4", \
      "--threads", "2", \
      "--timeout", "60", \
      "--access-logfile", "-", \
      "--error-logfile", "-", \
-     "--log-level", "info", \
+     "--log-level", "debug", \
      "flask_app:app"]
