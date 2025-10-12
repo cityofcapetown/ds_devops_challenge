@@ -18,9 +18,14 @@ FROM base
 
 COPY --from=builder /home/appuser/.local /home/appuser/.local
 
+ENV PATH=/home/appuser/.local/bin:$PATH
+
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:5000/health').read()" || exit 1
 
 EXPOSE 5000
 
-CMD ["python", "/app/flask_app.py"]
+ENTRYPOINT ["gunicorn", "flask_app:app", \
+                "--bind", "0.0.0.0:5000", \
+                "--workers"]
+CMD ["4"]
