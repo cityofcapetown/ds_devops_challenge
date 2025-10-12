@@ -115,12 +115,66 @@ Create bash scripts to automate the deployment process. At minimum, you should c
    
 4. Update the main `README.md` with:
    - Architecture diagram (ASCII art is fine, or use a tool like Mermaid)
+             ┌──────────────┐
+          │   User/API   │
+          └─────┬────────┘
+                │ HTTP Requests
+                ▼
+       ┌─────────────────┐
+       │  Flask App      │
+       │ (Gunicorn WSGI) │
+       └─────┬───────────┘
+             │ boto3/S3 API
+             ▼
+       ┌──────────────┐
+       │    MinIO     │
+       │ (S3 Storage) │
+       └──────────────┘
+
    - Environment variables documentation
+   | Variable                | Description                                      | Default                            |
+| ----------------------- | ------------------------------------------------ | ---------------------------------- |
+| `MINIO_ENDPOINT`        | MinIO service endpoint                           | `minio:9000`                       |
+| `MINIO_ACCESS_KEY`      | MinIO access key                                 | `minioadmin` (or from secret file) |
+| `MINIO_ACCESS_KEY_FILE` | Path to MinIO access key secret file             | N/A                                |
+| `MINIO_SECRET_KEY`      | MinIO secret key                                 | `minioadmin` (or from secret file) |
+| `MINIO_SECRET_KEY_FILE` | Path to MinIO secret key secret file             | N/A                                |
+| `BUCKET_NAME`           | Default bucket name for storing analytics data   | `analytics-data`                   |
+| `MINIO_REGION`          | MinIO region configuration                       | `us-east-1`                        |
+| `MINIO_CONNECT_RETRIES` | Number of retries to connect to MinIO on startup | `10`                               |
+| `MINIO_CONNECT_DELAY`   | Delay (seconds) between retries                  | `3`                                |
+| `PORT`                  | Flask app port                                   | `5000`                             |
+
    - Script usage instructions
-   - Any assumptions you made during implementation
+   chmod +x deploy-app.sh
+   ./deploy-app.sh
+
+  - Any assumptions you made during implementation
+Application runs inside a Docker network with MinIO reachable by container name (minio:9000).
+Secrets are mounted as files and read by Flask using environment variables.
+Flask app uses Gunicorn with 3 workers and 2 threads per worker for production.
+MinIO bucket is created at startup if it doesn’t exist.
+Localhost health checks in deployment script are only for the host machine; containers communicate over Docker network.
+Default MinIO credentials are overridden using secret files.
 
 **Challenge Element**: In your documentation, include a "Day 2 Operations" section describing how you would handle a scenario where Minio becomes unavailable while the application is running. What happens to the application? How would you detect this? How would you recover?
+Scenario: MinIO becomes unavailable while the Flask app is running.
 
+Impact on Application:
+Requests to /storage/health and /data endpoints will fail with 503 (Service Unavailable) or error messages.
+Flask can still respond to /health endpoint, indicating the app itself is alive but storage is down.
+
+Detection:
+Use the /storage/health endpoint in automated monitoring.
+Monitor MinIO container health via Docker or orchestration tools (e.g., Kubernetes liveness/readiness probes).
+Application logs will show connection errors from boto3.
+
+Recovery Steps:
+Automatic Restart: Docker or orchestration can restart MinIO if it fails.
+Retry Logic: Flask app already retries S3 client connection at startup. Could implement exponential backoff retries during runtime for temporary outages.
+Failover: If using multiple MinIO nodes or S3-compatible storage, switch endpoint.
+Alerts: Send notifications to devops or admin when storage health becomes unhealthy.
+Data Integrity: Ensure no in-memory critical data is lost; retry failed writes when MinIO becomes available again.
 ---
 
 ## Submission Guidelines
