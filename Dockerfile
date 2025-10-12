@@ -1,4 +1,4 @@
-FROM python:3.14-slim
+FROM python:3.14-slim AS base
 
 WORKDIR /app
 
@@ -10,7 +10,13 @@ RUN chown -R appuser:appuser /app && chmod -R 755 /app
 
 USER appuser
 
+FROM base AS builder
+
 RUN pip install --no-cache-dir --user -r /app/requirements.txt
+
+FROM base
+
+COPY --from=builder /home/appuser/.local /home/appuser/.local
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:5000/health').read()" || exit 1
