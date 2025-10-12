@@ -71,8 +71,8 @@ app.logger.setLevel(logging.INFO)
 
 # Configuration from environment variables
 MINIO_ENDPOINT = os.getenv('MINIO_ENDPOINT', 'minio:9000')
-MINIO_ACCESS_KEY = os.getenv('MINIO_ACCESS_KEY', 'minioadmin')
-MINIO_SECRET_KEY = os.getenv('MINIO_SECRET_KEY', 'minioadmin')
+MINIO_ACCESS_KEY = os.getenv('MINIO_ROOT_USER', 'minioadmin')
+MINIO_SECRET_KEY = os.getenv('MINIO_ROOT_PASSWORD', 'minioadmin')
 BUCKET_NAME = os.getenv('BUCKET_NAME', 'analytics-data')
 
 # Performance tuning
@@ -204,7 +204,8 @@ def storage_health():
 def upload_data():
     """Upload data to S3 storage"""
     try:
-        data = request.get_json()
+        # Prevents Flask from throwing 415 Error for missing headers
+        data = request.get_json(silent=True)
         
         if not data:
             logger.warning("Upload attempted with no data")
@@ -367,7 +368,7 @@ if __name__ == '__main__':
     # Running with Flask development server
     logger.info("Starting Flask development server...")
     initialize_app()
-    app.run(host='0.0.0.0', port=5000, debug=False)
+    app.run(host='0.0.0.0', port=8000, debug=False)
 else:
     # Running under Gunicorn or other WSGI server
     logger.info("Initializing for WSGI server (Gunicorn)...")

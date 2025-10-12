@@ -1,172 +1,759 @@
-<img src="img/city_emblem.png" alt="City Logo"/>
+# Data Analytics Hub - S3 Data Service
 
-# City of Cape Town - Data Analytics Hub Devops Challenge
+A production-ready Flask application for managing analytics data with Minio S3 storage, featuring zero-downtime deployment and comprehensive DevSecOps practices.
 
-Welcome to the technical assessment for the Senior DevOps Engineer position at the City's Data Analytics Hub. We appreciate you taking the time to complete this challenge.
-
-The goal of this assessment is to evaluate your practical skills in building and automating a modern, containerized application stack. We are interested in your approach, your understanding of best practices, and the quality of your implementation.
-
-**Estimated time to complete: 3-5 hours**
-
----
-
-## Scenario
-
-You have been tasked with containerizing and creating a CI/CD pipeline for a new Python-based microservice. This service is a small component of our larger data analytics platform. It needs to interact with a Minio S3-compatible object storage service. Your mission is to automate the deployment of this stack.
-
-You will need a Linux environment (Ubuntu 20.04+ or similar) with Docker Community Edition installed. Please do not use any further orchestration tools such as Docker Compose or Kubernetes. You'll create bash scripts to automate the deployment process that would normally be handled by a CI/CD tool.
-
-## Core Technologies
-
-You will be expected to use the following technologies:
-
-- **Docker** or an equivalent thereof (e.g. Podman): For creating and running containers
-- **Bash scripting**: For automation and deployment scripts. Please stick to the POSIX 1003.1 standard
-- **Minio**: As the S3-compatible object storage solution
-- **Python**: The language of the application
-- **Git**: For version control
-
-## Provided Resources
-
-The `resources/` directory contains:
-- `app.py` - A Python Flask application that interacts with Minio
-- `requirements.txt` - Python dependencies for the application
+## Table of Contents
+- [Architecture](#architecture)
+- [Features](#features)
+- [Quick Start](#quick-start)
+- [Environment Variables](#environment-variables)
+- [Script Usage](#script-usage)
+- [API Documentation](#api-documentation)
+- [Implementation Assumptions](#implementation-assumptions)
+- [Development](#development)
 
 ---
 
-## Your Tasks
+## Architecture
 
-### Task 1: Containerize the Application
+### System Architecture Diagram
 
-The `resources/` directory contains a simple Python Flask application (`app.py`).
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                         Client Layer                            │
+│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐         │
+│  │   Web App    │  │   CLI Tool   │  │   Scripts    │         │
+│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘         │
+└─────────┼──────────────────┼──────────────────┼────────────────┘
+          │                  │                  │
+          │          HTTP REST API              │
+          └──────────────────┼──────────────────┘
+                             │
+┌────────────────────────────▼─────────────────────────────────────┐
+│                     Application Layer                            │
+│  ┌────────────────────────────────────────────────────────────┐ │
+│  │              Flask Application (Gunicorn)                  │ │
+│  │                                                            │ │
+│  │  Endpoints:                                                │ │
+│  │  • /health               - Basic health check             │ │
+│  │  • /storage/health       - S3 connectivity check          │ │
+│  │  • /data (POST)          - Upload JSON data               │ │
+│  │  • /data (GET)           - List all files                 │ │
+│  │  • /data/<filename> (GET)   - Retrieve specific file      │ │
+│  │  • /data/<filename> (DELETE) - Delete file                │ │
+│  │                                                            │ │
+│  │  Features:                                                 │ │
+│  │  • Connection Pooling (50 connections)                    │ │
+│  │  • Automatic Retries (3 attempts, adaptive)               │ │
+│  │  • Structured Logging (stdout/stderr)                     │ │
+│  │  • Health Check Integration                               │ │
+│  └────────────────────────────────────────────────────────────┘ │
+│                             │                                    │
+│                             │ boto3 S3 Client                    │
+│                             │ (Connection Pool)                  │
+└─────────────────────────────┼──────────────────────────────────┘
+                              │
+┌─────────────────────────────▼──────────────────────────────────┐
+│                      Storage Layer                             │
+│  ┌──────────────────────────────────────────────────────────┐ │
+│  │                 Minio S3 Storage                         │ │
+│  │                                                          │ │
+│  │  Ports:                                                  │ │
+│  │  • 9000 - S3 API                                        │ │
+│  │  • 9001 - Web Console                                   │ │
+│  │                                                          │ │
+│  │  Bucket: analytics-data                                 │ │
+│  │  ├── data_20250113_101530.json                         │ │
+│  │  ├── data_20250113_102045.json                         │ │
+│  │  └── ...                                                │ │
+│  │                                                          │ │
+│  │  Volume: minio-volume (persistent)                      │ │
+│  └──────────────────────────────────────────────────────────┘ │
+└────────────────────────────────────────────────────────────────┘
 
-1. Create a `Dockerfile` in the project root for the Python application
-2. The Docker image should be production-ready:
-   - Optimized for size
-   - Security-hardened 
-   - Include appropriate health checks
-   - Use a production WSGI server
-3. Ensure all dependencies from `requirements.txt` are installed correctly
+┌─────────────────────────────────────────────────────────────────┐
+│                    Infrastructure Layer                          │
+│  ┌──────────────────────────────────────────────────────────┐  │
+│  │              Docker Network: container-network            │  │
+│  │                  (Bridge Driver)                          │  │
+│  │                                                           │  │
+│  │  Containers:                                              │  │
+│  │  ┌──────────────┐              ┌──────────────┐         │  │
+│  │  │  flask-app   │◄────────────►│    minio     │         │  │
+│  │  │  :8000       │   Internal   │  :9000       │         │  │
+│  │  └──────────────┘   Network    │  :9001       │         │  │
+│  │                                 └──────────────┘         │  │
+│  └──────────────────────────────────────────────────────────┘  │
+│                                                                 │
+│  ┌──────────────────────────────────────────────────────────┐  │
+│  │         Docker Volume: minio-volume                       │  │
+│  │         (Persistent Storage)                              │  │
+│  └──────────────────────────────────────────────────────────┘  │
+└─────────────────────────────────────────────────────────────────┘
+```
 
-**Challenge Element**: When you examine the application code, you'll notice it has a deliberate inefficiency in how it handles S3 connections. Identify this issue in your submission comments and implement a fix either in the application code or through environment configuration.
+### Blue-Green Deployment Flow
 
-### Task 2: Orchestrate the Services
+```
+Initial State (Production - BLUE)
+┌─────────────────────────────────────────┐
+│  flask-app:8000  ◄── User Traffic       │
+│  minio:9000                             │
+└─────────────────────────────────────────┘
 
-Create a bash script `bin/deploy-app.sh` in the root of the repository to define and run the application stack.
+During Deployment (BLUE + GREEN)
+┌─────────────────────────────────────────┐
+│  flask-app:8000  ◄── User Traffic       │  BLUE (Production)
+│  minio:9000                             │  Still serving
+└─────────────────────────────────────────┘
+                    │
+┌─────────────────────────────────────────┐
+│  flask-app-green:8001  ◄── Testing      │  GREEN (Staging)
+│  minio-green:9010                       │  Health checks
+└─────────────────────────────────────────┘
+                    │
+                    ▼
+            Health Checks Pass?
+                    │
+        ┌───────────┴───────────┐
+       Yes                     No
+        │                       │
+        ▼                       ▼
+   Promote                  Rollback
+   GREEN → BLUE             Remove GREEN
+        │
+        ▼
+After Deployment (New BLUE)
+┌─────────────────────────────────────────┐
+│  flask-app:8000  ◄── User Traffic       │  New version
+│  minio:9000      (3-5 sec downtime)     │  Production
+└─────────────────────────────────────────┘
+```
 
-1. The stack must consist of at least two services:
-   - `data-app`: Your containerized Python application
-   - `minio`: The official Minio image (minio/minio)
+### Data Flow Diagram
 
-2. **Networking**: 
-   - Services must communicate on a custom bridge network
-
-3. **Data Persistence**: 
-   - Minio's data must persist across container restarts
-   - Use named volumes with appropriate configurations
-
-4. **Configuration**:
-   - Use environment variables for Minio connection details
-   - implement appropriate secrets management
-
-**Challenge Element**: Your deployment script will need to verify the services are running correctly. Design your networking and service exposure strategy to accommodate health checks while maintaining security best practices.
-
-### Task 3: Create Deployment Automation Scripts
-
-Create bash scripts to automate the deployment process. At minimum, you should create:
-
-1. **`bin/deploy.sh`** - Main deployment script that:
-   - Checks prerequisites and configurations
-   - Runs linting on the Python code
-   - Builds the Docker image with appropriate tagging
-   - Deploys the stack using `bin/deploy-app.sh`
-   - Verifies the deployment was successful
-   - Provides clear output and error messages
-
-2. **`bin/test.sh`** - Testing script that:
-   - Runs unit tests for the application
-   - Exits with appropriate error codes
-
-3. **`bin/health-check.sh`** - Post-deployment verification script that:
-   - Checks if services are running
-   - Verifies the application can connect to Minio
-   - Performs a basic operation (upload/retrieve test data)
-   - Returns clear success/failure status
-
-**Challenge Elements**: 
-- Implement proper error handling - if deployment fails, the old version should remain running
-- Scripts should be idempotent (safe to run multiple times)
-- Include rollback functionality in case of deployment failure
-- Use proper bash scripting best practices (error handling, logging, parameter validation)
-
-### Task 4: Documentation & Testing
-
-1. Create a `.gitignore` file to exclude unnecessary files
-
-2. Create basic unit tests in `tests/test_app.py` (at least 2 tests)
-
-3. Add a `DEPLOYMENT.md` file that includes:
-   - Prerequisites for running this stack
-   - Step-by-step deployment instructions
-   - How to run the deployment scripts
-   - Troubleshooting section with at least 3 common issues and their solutions
-   - How to verify the deployment was successful
-   - How to perform a rollback
-   
-4. Update the main `README.md` with:
-   - Architecture diagram (ASCII art is fine, or use a tool like Mermaid)
-   - Environment variables documentation
-   - Script usage instructions
-   - Any assumptions you made during implementation
-
-**Challenge Element**: In your documentation, include a "Day 2 Operations" section describing how you would handle a scenario where Minio becomes unavailable while the application is running. What happens to the application? How would you detect this? How would you recover?
+```
+┌─────────┐
+│  Client │
+└────┬────┘
+     │ POST /data
+     │ {"key": "value"}
+     ▼
+┌─────────────────┐
+│  Flask App      │
+│  • Validate     │
+│  • Generate ID  │
+│  • Add metadata │
+└────┬────────────┘
+     │ S3 PutObject
+     │ data_20250113_123456.json
+     ▼
+┌─────────────────┐
+│  Minio S3       │
+│  • Store file   │
+│  • Return ETag  │
+└────┬────────────┘
+     │ Success
+     ▼
+┌─────────────────┐
+│  Response       │
+│  201 Created    │
+│  {filename: ... }
+└─────────────────┘
+```
 
 ---
 
-## Submission Guidelines
+## Features
 
-1. Fork this repository to your own GitHub account
-2. Create a new branch for your work (e.g., `submission/your-name`)
-3. Complete all tasks on your branch with logical, atomic commits
-4. When finished, push your branch and create a Pull Request to **your fork's** main branch
-5. In the PR description, include:
-   - A brief summary of your implementation approach
-   - Any assumptions or decisions you made
-   - Known limitations or areas for improvement
-   - Estimated time spent on the assessment
-   - Instructions for testing your submission
-6. Share the link to your Pull Request with us
-7. **Do not merge the Pull Request** - we will review it as submitted
+### Application Features
+- ✅ RESTful API for JSON data management
+- ✅ S3-compatible storage with Minio
+- ✅ Connection pooling (50 connections)
+- ✅ Automatic retry logic (3 attempts)
+- ✅ Comprehensive health checks
+- ✅ Structured logging (Gunicorn-compatible)
+- ✅ Non-root user execution (security)
+- ✅ Production WSGI server (Gunicorn)
+
+### DevSecOps / SRE Features
+- ✅ Zero-downtime blue-green deployment
+- ✅ Automated testing (syntax, imports, security)
+- ✅ Health check automation
+- ✅ Automatic rollback on failure
+- ✅ Security hardening (non-root, minimal base)
+- ✅ Container optimization (multi-stage builds)
+- ✅ Secrets management via environment variables
+- ✅ Comprehensive error handling
 
 ---
 
-## Testing Your Submission
-
-Before submitting, ensure you can run the following successfully on a fresh Ubuntu Linux 24.04 system with Docker installed:
+## Quick Start
 
 ```bash
-# Clone your repository
-git clone <your-fork-url>
-cd <repository-name>
+# 1. Clone repository
+git clone <repository-url>
+cd data-analytics-hub
 
-# Run deployment
+# 2. Configure environment
+cd resources/
+cp .env.example .env
+nano .env  # Edit configuration
+
+# 3. Deploy
+cd ..
+chmod +x bin/*.sh
 ./bin/deploy.sh
 
-# Run tests
-./bin/test.sh
-
-# Verify health
+# 4. Verify
 ./bin/health-check.sh
+
+# 5. Test API
+curl http://localhost:8000/health
+```
+
+**Access Points:**
+- API: http://localhost:8000
+- Minio Console: http://localhost:9001 (minioadmin/minioadmin)
 
 ---
 
-## Important Notes
+## Environment Variables
 
-- We value working solutions over perfect solutions - ship something that works first
-- Feel free to ask clarifying questions via email
-- Your commit history tells a story - make it a good one
-- Comments in code should explain "why," not "what"
-- All scripts should be executable (`chmod +x scripts/*.sh`)
-- Scripts should include proper shebang lines (`#!/bin/bash`)
+### Required Variables
 
-**Good luck! We're excited to see your approach to solving these challenges.**
+| Variable | Description | Default | Example |
+|----------|-------------|---------|---------|
+| `MINIO_ENDPOINT` | Minio server address | `minio:9000` | `minio:9000` |
+| `MINIO_ACCESS_KEY` | Minio access key | `minioadmin` | `your-access-key` |
+| `MINIO_SECRET_KEY` | Minio secret key | `minioadmin` | `your-secret-key` |
+| `BUCKET_NAME` | S3 bucket name | `analytics-data` | `analytics-data` |
+
+### Performance Tuning
+
+| Variable | Description | Default | Recommended |
+|----------|-------------|---------|-------------|
+| `MAX_POOL_CONNECTIONS` | S3 connection pool size | `50` | `50-100` |
+| `S3_CONNECT_TIMEOUT` | Connection timeout (sec) | `5` | `5-10` |
+| `S3_READ_TIMEOUT` | Read timeout (sec) | `30` | `30-60` |
+
+### Application Settings
+
+| Variable | Description | Default | Options |
+|----------|-------------|---------|---------|
+| `LOG_LEVEL` | Logging verbosity | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
+| `FLASK_ENV` | Flask environment | `production` | `production`, `development` |
+| `FLASK_DEBUG` | Enable debug mode | `0` | `0` (off), `1` (on) |
+
+### Gunicorn Configuration
+
+| Variable | Description | Default | Formula |
+|----------|-------------|---------|---------|
+| `WEB_CONCURRENCY` | Number of workers | `4` | `(2 × CPU) + 1` |
+| `THREADS_PER_WORKER` | Threads per worker | `2` | `2-4` for I/O bound |
+| `WORKER_TIMEOUT` | Worker timeout (sec) | `60` | `30-300` |
+
+### Example `.env` File
+
+```bash
+# Production Configuration
+MINIO_ENDPOINT=minio:9000
+MINIO_ACCESS_KEY=<generate-strong-key>
+MINIO_SECRET_KEY=<generate-strong-secret>
+BUCKET_NAME=analytics-data
+
+# Performance
+MAX_POOL_CONNECTIONS=50
+S3_CONNECT_TIMEOUT=5
+S3_READ_TIMEOUT=30
+
+# Application
+LOG_LEVEL=INFO
+FLASK_ENV=production
+FLASK_DEBUG=0
+
+# Gunicorn
+WEB_CONCURRENCY=4
+THREADS_PER_WORKER=2
+WORKER_TIMEOUT=60
+```
+
+**Generate Strong Credentials:**
+```bash
+# Generate random access key
+openssl rand -base64 32
+
+# Generate random secret key
+openssl rand -base64 64
+```
+
+---
+
+## Script Usage
+
+### Directory Structure
+
+```
+project/
+├── bin/
+│   ├── build.sh         # Build images & setup infrastructure
+│   ├── deploy.sh        # Zero-downtime deployment
+│   ├── test.sh          # Test suite
+│   └──health-check.sh  # Health verification
+│   
+├── resources/
+│   ├── Dockerfile       # Application container
+│   ├── flask_app.py     # Flask application
+│   ├── requirements.txt # Python dependencies
+│   └── .env            # Environment configuration
+└── tests/
+    └── test_app.py     # Unit tests 
+```
+
+### Script Descriptions
+
+#### `bin/test.sh` - Test Suite
+
+**Purpose:** Validate code quality and correctness before deployment
+
+**Tests:**
+- Python syntax validation
+- Import checks
+- Flask app initialization
+- Dockerfile validation
+- Environment file validation
+- Code quality (flake8)
+- Security scan (bandit)
+- Unit tests (pytest)
+
+**Usage:**
+```bash
+./bin/test.sh
+echo $?  # Check exit code
+```
+
+**Exit Codes:**
+- `0` - All tests passed
+- `1` - Syntax error
+- `2` - Import error
+- `3` - Dockerfile error
+- `4` - Environment error
+- `5` - Unit test failure
+
+---
+
+#### `bin/health-check.sh` - Health Verification
+
+**Purpose:** Verify running services are healthy
+
+**Checks:**
+- Application health endpoint
+- Storage connectivity
+- Minio availability
+- Functional CRUD operations
+- Container status
+
+**Usage:**
+```bash
+# Check production
+./bin/health-check.sh
+
+# Check specific port
+APP_PORT=8001 ./bin/health-check.sh
+
+# Check custom container
+APP_CONTAINER=flask-app-green ./bin/health-check.sh
+```
+
+**Environment Variables:**
+- `APP_CONTAINER` - Container name (default: `flask-app`)
+- `MINIO_CONTAINER` - Minio container (default: `minio`)
+- `APP_PORT` - Application port (default: `8000`)
+- `MINIO_PORT` - Minio port (default: `9000`)
+
+---
+
+#### `bin/deploy.sh` - Zero-Downtime Deployment
+
+**Purpose:** Deploy application with zero downtime using blue-green strategy
+
+**Flow:**
+1. Run tests
+2. Build new image
+3. Deploy GREEN environment (alternate ports)
+4. Verify GREEN health
+5. Promote GREEN to BLUE (production)
+6. Cleanup
+
+**Usage:**
+```bash
+# Full deployment
+./bin/deploy.sh
+
+# First time deployment
+./bin/deploy.sh  # Detects automatically
+
+# Update deployment
+./bin/deploy.sh  # Uses blue-green strategy
+```
+
+**Downtime:** 3-5 seconds during cutover
+
+---
+
+#### `bin/build.sh` - Build & Orchestration
+
+**Purpose:** Build images and setup infrastructure (called by deploy.sh)
+
+**Actions:**
+- Check prerequisites
+- Create Docker network
+- Create Docker volume
+- Pull Minio image
+- Build Flask application image
+
+**Usage:**
+```bash
+# Run manually
+./bin/build.sh
+
+# Usually called by deploy.sh
+```
+
+---
+
+## API Documentation
+
+### Endpoints
+
+#### `GET /` - API Information
+Returns service information and available endpoints.
+
+**Response:**
+```json
+{
+  "service": "Data Analytics Hub - S3 Data Service",
+  "version": "1.0.0",
+  "endpoints": {
+    "health": "/health",
+    "storage_health": "/storage/health",
+    "upload_data": "POST /data",
+    "list_data": "GET /data",
+    "get_data": "GET /data/<filename>",
+    "delete_data": "DELETE /data/<filename>"
+  }
+}
+```
+
+---
+
+#### `GET /health` - Basic Health Check
+Check if application is running.
+
+**Response:**
+```json
+{
+  "status": "healthy",
+  "timestamp": "2025-01-13T10:30:00.000Z",
+  "service": "data-analytics-service"
+}
+```
+
+**Status Codes:**
+- `200` - Healthy
+
+---
+
+#### `GET /storage/health` - Storage Health Check
+Check if application can connect to Minio.
+
+**Response (Healthy):**
+```json
+{
+  "status": "healthy",
+  "storage": "connected",
+  "endpoint": "minio:9000"
+}
+```
+
+**Response (Unhealthy):**
+```json
+{
+  "status": "unhealthy",
+  "storage": "disconnected",
+  "error": "Connection refused"
+}
+```
+
+**Status Codes:**
+- `200` - Connected
+- `503` - Disconnected
+
+---
+
+#### `POST /data` - Upload Data
+Upload JSON data to S3 storage.
+
+**Request:**
+```bash
+curl -X POST http://localhost:8000/data \
+  -H "Content-Type: application/json" \
+  -d '{"user": "john", "action": "login", "timestamp": "2025-01-13T10:30:00Z"}'
+```
+
+**Response:**
+```json
+{
+  "message": "Data uploaded successfully",
+  "filename": "data_20250113_103000.json",
+  "bucket": "analytics-data"
+}
+```
+
+**Status Codes:**
+- `201` - Created
+- `400` - No data provided
+- `500` - Upload failed
+
+---
+
+#### `GET /data` - List All Files
+List all data files in S3 storage.
+
+**Request:**
+```bash
+curl http://localhost:8000/data
+```
+
+**Response:**
+```json
+{
+  "bucket": "analytics-data",
+  "count": 2,
+  "files": [
+    {
+      "filename": "data_20250113_103000.json",
+      "size": 156,
+      "last_modified": "2025-01-13T10:30:00.000Z"
+    },
+    {
+      "filename": "data_20250113_104500.json",
+      "size": 203,
+      "last_modified": "2025-01-13T10:45:00.000Z"
+    }
+  ]
+}
+```
+
+**Status Codes:**
+- `200` - Success
+- `500` - List failed
+
+---
+
+#### `GET /data/<filename>` - Retrieve File
+Retrieve a specific data file.
+
+**Request:**
+```bash
+curl http://localhost:8000/data/data_20250113_103000.json
+```
+
+**Response:**
+```json
+{
+  "filename": "data_20250113_103000.json",
+  "data": {
+    "user": "john",
+    "action": "login",
+    "timestamp": "2025-01-13T10:30:00Z"
+  }
+}
+```
+
+**Status Codes:**
+- `200` - Success
+- `404` - File not found
+- `500` - Retrieve failed
+
+---
+
+#### `DELETE /data/<filename>` - Delete File
+Delete a specific data file.
+
+**Request:**
+```bash
+curl -X DELETE http://localhost:8000/data/data_20250113_103000.json
+```
+
+**Response:**
+```json
+{
+  "message": "File deleted successfully",
+  "filename": "data_20250113_103000.json"
+}
+```
+
+**Status Codes:**
+- `200` - Success
+- `500` - Delete failed
+
+---
+
+## Implementation Assumptions
+
+### Architecture Assumptions
+
+1. **Single-Node Deployment**
+   - Designed for single Docker host
+   - Not using Docker Swarm or Kubernetes
+   - Suitable for development/small production
+
+2. **Shared Storage Volume**
+   - Both BLUE and GREEN share same Minio volume
+   - No data migration needed during deployment
+   - Data persists across deployments
+
+3. **Network Isolation**
+   - All containers on same Docker bridge network
+   - Internal communication via container names
+   - External access via published ports
+
+### Security Assumptions
+
+1. **Non-Root Execution**
+   - Dockerfile uses non-root user (appuser, UID 1001)
+   - Reduces attack surface
+   - Best practice for container security
+
+2. **Secrets Management**
+   - Credentials stored in `.env` file
+   - Not committed to version control
+   - Production should use secrets manager (AWS Secrets Manager, HashiCorp Vault)
+
+3. **Network Security**
+   - No TLS/SSL configured (assumes reverse proxy handles this)
+   - Internal communication unencrypted
+   - Production should add HTTPS termination
+
+### Operational Assumptions
+
+1. **Zero-Downtime Deployment**
+   - 3-5 seconds downtime acceptable during cutover
+   - Health checks sufficient for readiness
+   - Automatic rollback on failure
+
+2. **Resource Availability**
+   - Sufficient CPU/memory for 2x containers during deployment
+   - Ports 8001, 9010, 9011 available for GREEN deployment
+   - Disk space for Docker images and logs
+
+3. **Monitoring & Alerting**
+   - External monitoring system recommended
+   - Health check scripts can be used for monitoring
+   - Logs sent to stdout/stderr for aggregation
+
+### Data Assumptions
+
+1. **JSON-Only Storage**
+   - Application only handles JSON data
+   - No binary file support
+   - No large file handling (consider streaming for large files)
+
+2. **Filename Generation**
+   - Timestamp-based filenames
+   - No duplicate handling within same second
+   - Consider UUIDs for high-frequency uploads
+
+3. **No Data Validation**
+   - Application accepts any valid JSON
+   - No schema validation
+   - Consider adding JSON Schema validation
+
+### Scalability Assumptions
+
+1. **Vertical Scaling**
+   - Scale by increasing worker/thread count
+   - Adjust connection pool size
+   - Monitor resource usage
+
+2. **Horizontal Scaling** (Future)
+   - Would require:
+     - Load balancer
+     - Distributed Minio (cluster mode)
+     - Shared session storage
+     - Container orchestration
+
+3. **Performance Targets**
+   - < 100ms response time for health checks
+   - < 500ms for small file operations
+   - 50 concurrent S3 connections sufficient
+
+### Deployment Assumptions
+
+1. **Blue-Green Strategy**
+   - Chosen for simplicity and safety
+   - Alternative strategies (canary, rolling) not implemented
+   - Suitable for low-traffic applications
+
+2. **Rollback Strategy**
+   - Automatic rollback on health check failure
+   - Manual rollback procedures documented
+   - Previous version kept as docker image
+
+3. **First Deployment**
+   - Script detects first deployment automatically
+   - No special initialization needed
+   - Bucket created automatically
+
+---
+
+## Development
+
+### Local Development Setup
+
+```bash
+# Install dependencies
+pip3 install -r resources/requirements.txt
+pip3 install pytest flake8 bandit  # Dev tools
+
+# Run application locally
+cd resources/
+export $(cat .env | xargs)
+python3 flask_app.py
+
+# Run tests
+cd ..
+./bin/test.sh
+
+# Code quality
+flake8 resources/flask_app.py
+bandit -r resources/flask_app.py
+```
+
+### Contributing
+
+1. Create feature branch
+2. Make changes
+3. Run tests: `./bin/test.sh`
+4. Test deployment: `./bin/deploy.sh`
+5. Submit pull request
+
+---
+
+## Additional Resources
+
+- [Deployment Guide](DEPLOYMENT.md) - Detailed deployment instructions
+- [API Documentation](#api-documentation) - Complete API reference
+- [Troubleshooting](DEPLOYMENT.md#troubleshooting) - Common issues and solutions
+- [Day 2 Operations](DEPLOYMENT.md#day-2-operations) - Operational procedures
+
+---
+
+## Support
+
+For issues or questions:
+1. Check [DEPLOYMENT.md](DEPLOYMENT.md) troubleshooting section
+2. Review logs: `docker logs flask-app`
+3. Run health check: `./bin/health-check.sh`
+4. Open an issue in the repository
