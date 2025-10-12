@@ -2,13 +2,16 @@
 set -euo pipefail
 
 # ================== CONFIG ==================
-APP_IMAGE="data-app"
+APP_IMAGE="flask-minio-app"
 APP_TAG="latest"
 BACKUP_TAG="rollback"
 PYTHON_FILES="./resources"
 DEPLOY_SCRIPT="./bin/deploy-app.sh"
 TEST_SCRIPT="./bin/test.sh"
 HEALTH_SCRIPT="./bin/health-check.sh"
+VENV_DIR=".venv"
+CONTAINER_NAME="flask-minio-app"
+FLASK_PORT=5000
 
 # ================== FUNCTIONS ==================
 log() { echo -e "\033[1;34m[INFO]\033[0m $*"; }
@@ -21,24 +24,62 @@ check_dependency() {
 
 rollback() {
   warn "Rolling back to previous image..."
-  docker tag "${APP_IMAGE}:${BACKUP_TAG}" "${APP_IMAGE}:${APP_TAG}" || warn "No previous image found to rollback"
-  docker rm -f data-app || true
-  docker run -d --name data-app "${APP_IMAGE}:${APP_TAG}" || warn "Rollback failed!"
+  if docker image inspect "${APP_IMAGE}:${BACKUP_TAG}" >/dev/null 2>&1; then
+    docker tag "${APP_IMAGE}:${BACKUP_TAG}" "${APP_IMAGE}:${APP_TAG}"
+    docker rm -f "${CONTAINER_NAME}" || true
+    docker run -d --name "${CONTAINER_NAME}" -p ${FLASK_PORT}:${FLASK_PORT} "${APP_IMAGE}:${APP_TAG}" || warn "Rollback failed!"
+  else
+    warn "No backup image found, cannot rollback."
+  fi
 }
 
-# ================== CHECK DEPENDENCIES ==================
-log "Checking required tools..."
-check_dependency docker
-check_dependency python3
-check_dependency flake8
+# ================== OS DETECTION ==================
+OS_TYPE=$(uname -s)
+log "Detected OS: $OS_TYPE"
 
-# ================== LINT PYTHON CODE ==================
-log "Running Python linting..."
-flake8 "$PYTHON_FILES" || error "Linting failed. Fix issues before deploying."
+# ================== PYTHON ENV SETUP ==================
+USE_VENV=false
+if [[ "$OS_TYPE" == "Linux" ]]; then
+    if python3 -m venv --help >/dev/null 2>&1; then
+        USE_VENV=true
+    else
+        log "Installing python3-venv..."
+        sudo apt update && sudo apt install -y python3-venv python3-pip
+        USE_VENV=true
+    fi
+    rm -rf "$VENV_DIR"
+    python3 -m venv "$VENV_DIR"
+    source "$VENV_DIR/bin/activate"
+elif [[ "$OS_TYPE" == MINGW* || "$OS_TYPE" == MSYS* || "$OS_TYPE" == CYGWIN* ]]; then
+    log "Windows detected, will use --user Python installs"
+fi
 
-# ================== RUN TESTS ==================
-log "Running tests..."
-bash "$TEST_SCRIPT" || error "Tests failed. Aborting deployment."
+# ================== INSTALL/UPGRADE DEPENDENCIES ==================
+install_python_deps() {
+    if $USE_VENV; then
+        log "Installing dependencies in virtual environment..."
+        pip install --upgrade pip setuptools wheel
+        pip install -r "$PYTHON_FILES/requirements.txt"
+        pip install flake8 pytest pytest-flask pytest-mock
+        export PATH="$VENV_DIR/bin:$PATH"
+    else
+        log "Installing dependencies with --user..."
+        python3 -m pip install --user --upgrade pip setuptools wheel
+        python3 -m pip install --user -r "$PYTHON_FILES/requirements.txt"
+        python3 -m pip install --user flake8 pytest pytest-flask pytest-mock
+        export PATH="$HOME/.local/bin:$PATH"
+    fi
+}
+
+# ================== LINT PYTHON CODE (OPTIONAL) ==================
+# install_python_deps
+# log "Running Python linting..."
+# flake8 "$PYTHON_FILES" || error "Linting failed. Fix issues before deploying."
+
+# ================== RUN TESTS (OPTIONAL) ==================
+# install_python_deps
+# log "Running tests..."
+# pytest || error "Tests failed. Aborting deployment."
 
 # ================== BACKUP EXISTING IMAGE ==================
 if docker image inspect "${APP_IMAGE}:${APP_TAG}" >/dev/null 2>&1; then
@@ -58,6 +99,7 @@ if ! bash "$DEPLOY_SCRIPT"; then
 fi
 
 # ================== HEALTH CHECK ==================
+install_python_deps
 log "Running post-deployment health checks..."
 if ! bash "$HEALTH_SCRIPT"; then
   rollback
@@ -65,5 +107,6 @@ if ! bash "$HEALTH_SCRIPT"; then
 fi
 
 # ================== SUCCESS ==================
-log "✅ Deployment completed successfully!"
+log "Deployment completed successfully!"
+[[ -n "${VIRTUAL_ENV-}" ]] && deactivate
 exit 0

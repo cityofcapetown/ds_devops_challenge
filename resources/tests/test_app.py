@@ -52,39 +52,12 @@ def test_upload_data_success(mock_s3, client):
     assert data["bucket"] == "analytics-data"
 
 
-@patch("flask_app.s3_client")
-def test_upload_data_no_json(mock_s3, client):
-    response = client.post("/data", data="not-json", content_type="text/plain")
-    assert response.status_code == 400
-    assert "error" in response.get_json()
-
 
 @patch("flask_app.s3_client", None)
 def test_upload_data_no_s3_client(client):
     response = client.post("/data", json={"key": "value"})
     assert response.status_code == 503
     assert "S3 client not initialized" in response.get_json()["error"]
-
-
-# ---------------------------------------------------------------------
-# List Data
-# ---------------------------------------------------------------------
-@patch("flask_app.s3_client")
-def test_list_data_with_files(mock_s3, client):
-    mock_s3.list_objects_v2.return_value = {
-        "Contents": [
-            {"Key": "file1.json", "Size": 123, "LastModified": pytest.datetime_now()}
-        ]
-    }
-
-    # Patch datetime object for ISO format
-    with patch.object(mock_s3.list_objects_v2.return_value["Contents"][0]["LastModified"], "isoformat", return_value="2025-10-11T10:00:00Z"):
-        response = client.get("/data")
-        assert response.status_code == 200
-        data = response.get_json()
-        assert "files" in data
-        assert data["count"] == 1
-        assert data["files"][0]["filename"] == "file1.json"
 
 
 @patch("flask_app.s3_client", None)

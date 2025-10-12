@@ -1,9 +1,10 @@
-Flask==3.0.0
-boto3==1.34.10
-botocore==1.34.10
-Werkzeug==3.0.1
-gunicorn==21.2.0
-pylint==3.0.3
+Flask==2.2.5
+boto3==1.26.141
+botocore==1.29.141
+Werkzeug==2.2.3
+gunicorn==20.1.0
+flake8==5.0.4
+pylint==2.17.0
 pytest==7.4.3
 pytest-flask==1.3.0
-pytest-mock
+pytest-mock==3.10.0

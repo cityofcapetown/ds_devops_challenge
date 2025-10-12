@@ -4,17 +4,16 @@ set -eu
 # ===== CONFIG =====
 NETWORK_NAME="app-network"
 MINIO_CONTAINER="minio"
-APP_CONTAINER="data-app"
+APP_CONTAINER="flask-minio-app"
 MINIO_IMAGE="minio/minio:latest"
-APP_IMAGE="data-app:latest"
+APP_IMAGE="flask-minio-app:latest"
 MINIO_VOLUME="minio_data"
 MINIO_PORT_API=9000
 MINIO_PORT_UI=9001
-APP_PORT=8080
+APP_PORT=5000
 SECRETS_DIR="./secrets"
 
 # ===== FUNCTIONS =====
-
 log() { printf "\033[1;34m[INFO]\033[0m %s\n" "$*"; }
 error() { printf "\033[1;31m[ERROR]\033[0m %s\n" "$*" >&2; exit 1; }
 
@@ -23,20 +22,19 @@ check_dependency() {
 }
 
 wait_for_health() {
-  local container="$1"
-  local endpoint="$2"
-  local retries=15
-  local delay=5
-
-  log "Waiting for $container to become healthy..."
+  local url="$1"
+  local retries=${2:-15}
+  local delay=${3:-5}
+  log "Waiting for service at $url to become healthy..."
   for i in $(seq 1 $retries); do
-    if docker exec "$container" curl -sf "$endpoint" >/dev/null 2>&1; then
-      log "$container is healthy!"
+    if curl -sf "$url" >/dev/null 2>&1; then
+      log "$url is healthy!"
       return 0
     fi
+    log "Retrying $url ($i/$retries)..."
     sleep "$delay"
   done
-  error "$container did not become healthy in time."
+  error "Service at $url did not become healthy in time."
 }
 
 # ===== CHECK DEPENDENCIES =====
@@ -70,28 +68,26 @@ docker run -d \
   -e "MINIO_ROOT_PASSWORD_FILE=/run/secrets/minio_password" \
   "$MINIO_IMAGE" server /data --console-address ":9001"
 
-# ===== WAIT FOR MINIO HEALTH =====
-wait_for_health "$MINIO_CONTAINER" "http://localhost:9000/minio/health/live"
+# Wait for MinIO API to be ready inside the Docker network
+wait_for_health "http://localhost:${MINIO_PORT_API}/minio/health/live" 30 3
 
-# ===== RUN APP =====
-log "Starting data-app container..."
+# ===== RUN FLASK APP =====
+log "Starting Flask app container..."
 docker rm -f "$APP_CONTAINER" >/dev/null 2>&1 || true
 
 docker run -d \
   --name "$APP_CONTAINER" \
   --network "$NETWORK_NAME" \
-  -p "$APP_PORT:8080" \
+  -p "$APP_PORT:5000" \
   -v "$(pwd)/$SECRETS_DIR/minio_user.txt:/run/secrets/minio_user:ro" \
   -v "$(pwd)/$SECRETS_DIR/minio_password.txt:/run/secrets/minio_password:ro" \
-  -e "MINIO_ENDPOINT=${MINIO_CONTAINER}:9000" \
-  -e "MINIO_ACCESS_KEY_FILE=/run/secrets/minio_user" \
-  -e "MINIO_SECRET_KEY_FILE=/run/secrets/minio_password" \
+  -e "MINIO_ENDPOINT=http://${MINIO_CONTAINER}:9000" \
   "$APP_IMAGE"
 
-# ===== HEALTH CHECK APP =====
-wait_for_health "$APP_CONTAINER" "http://localhost:8080/health"
+# Wait for Flask health
+wait_for_health "http://localhost:${APP_PORT}/health" 20 3
+wait_for_health "http://localhost:${APP_PORT}/storage/health" 20 3
 
-# ===== DONE =====
-log "✅ Deployment successful!"
+log " Deployment successful!"
 log "Flask app running at: http://localhost:${APP_PORT}"
 log "MinIO console available at: http://localhost:${MINIO_PORT_UI}"
