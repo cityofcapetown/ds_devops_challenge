@@ -5,47 +5,6 @@ A simple Flask application that interacts with Minio S3 storage
 
 import os
 import json
-from datetime import datetime
-from flask import Flask, jsonify, request
-import boto3
-from botocore.exceptions import ClientError
-
-app = Flask(__name__)
-
-# Configuration from environment variables
-MINIO_ENDPOINT = os.getenv('MINIO_ENDPOINT', 'minio:9000')
-MINIO_ACCESS_KEY = os.getenv('MINIO_ACCESS_KEY', 'minioadmin')
-MINIO_SECRET_KEY = os.getenv('MINIO_SECRET_KEY', 'minioadmin')
-BUCKET_NAME = os.getenv('BUCKET_NAME', 'analytics-data')
-
-# Performance tuning
-MAX_POOL_CONNECTIONS = int(os.getenv('MAX_POOL_CONNECTIONS', '50'))
-CONNECT_TIMEOUT = int(os.getenv('S3_CONNECT_TIMEOUT', '5'))
-READ_TIMEOUT = int(os.getenv('S3_READ_TIMEOUT', '30'))
-
-# Global S3 client - created once and reused
-# FIX: This eliminates the inefficiency of creating a new client per request
-s3_client = None
-
-"""
-Data Analytics Hub - S3 Data Service
-A Flask application that interacts with Minio S3 storage
-
-FIXED INEFFICIENCIES:
-1. S3 client is now created ONCE at startup and reused (was creating new client per request)
-2. Configured connection pooling with max_pool_connections for better performance
-3. Added request timeouts to prevent hanging requests
-4. Fixed health endpoint paths to match Dockerfile expectations
-5. Implemented proper logging instead of print statements
-6. Added pagination support for listing objects
-7. Added security headers middleware
-8. Optimized JSON streaming for large files
-9. Added startup health check with retries
-10. Configuration validation at startup
-"""
-
-import os
-import json
 import logging
 from datetime import datetime
 from flask import Flask, jsonify, request, Response
@@ -53,7 +12,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
-# Configure logging
+#TODO: Configure logging
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
