@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.log
+*.sqlite3
+instance/
+.env
+
+# Unit test / coverage reports
+.coverage
+htmlcov/
+.pytest_cache/
+tests/__pycache__/
+
+# Docker
+*.pid
+*.tar
+*.img
+*.bak
+docker-volume/
+*.swp
+
+# VSCode / IDEs
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
