@@ -1,7 +1,7 @@
 import json
 import pytest
 from unittest.mock import MagicMock, patch
-from flask_app import app
+from flask_app import app, get_s3_client
 
 
 @pytest.fixture
@@ -22,46 +22,72 @@ def test_health_endpoint(client):
     assert "timestamp" in data
 
 
-@patch("flask_app.s3_client")
-def test_storage_health_ok(mock_s3, client):
-    mock_s3.list_buckets.return_value = {"Buckets": []}
+@patch("flask_app.get_s3_client")
+def test_storage_health_ok(mock_get_client, client):
+    mock_client = MagicMock()
+    mock_client.list_buckets.return_value = {"Buckets": []}
+    mock_get_client.return_value = mock_client
+
     response = client.get("/storage/health")
     assert response.status_code == 200
     data = response.get_json()
     assert data["status"] == "healthy"
-    assert "storage" in data
+    assert data["storage"] == "connected"
 
 
-@patch("flask_app.s3_client", None)
-def test_storage_health_no_client(client):
+@patch("flask_app.get_s3_client")
+def test_storage_health_fail(mock_get_client, client):
+    mock_get_client.side_effect = RuntimeError("S3 client not initialized")
     response = client.get("/storage/health")
     assert response.status_code == 503
-    assert response.get_json()["error"] == "s3_client_not_initialized"
+    assert "S3 client not initialized" in response.get_json()["error"]
 
 
 # ---------------------------------------------------------------------
 # Upload Data
 # ---------------------------------------------------------------------
-@patch("flask_app.s3_client")
-def test_upload_data_success(mock_s3, client):
-    mock_s3.put_object.return_value = {}
+@patch("flask_app.get_s3_client")
+def test_upload_data_success(mock_get_client, client):
+    mock_client = MagicMock()
+    mock_client.put_object.return_value = {}
+    mock_get_client.return_value = mock_client
+
     response = client.post("/data", json={"key": "value"})
     assert response.status_code == 201
     data = response.get_json()
-    assert "message" in data and data["message"] == "Data uploaded successfully"
+    assert "Data uploaded" in data["message"]
     assert data["bucket"] == "analytics-data"
 
 
-
-@patch("flask_app.s3_client", None)
-def test_upload_data_no_s3_client(client):
+@patch("flask_app.get_s3_client")
+def test_upload_data_no_client(mock_get_client, client):
+    mock_get_client.side_effect = RuntimeError("S3 client not initialized")
     response = client.post("/data", json={"key": "value"})
     assert response.status_code == 503
     assert "S3 client not initialized" in response.get_json()["error"]
 
 
-@patch("flask_app.s3_client", None)
-def test_list_data_no_client(client):
+# ---------------------------------------------------------------------
+# List Data
+# ---------------------------------------------------------------------
+@patch("flask_app.get_s3_client")
+def test_list_data_success(mock_get_client, client):
+    mock_client = MagicMock()
+    mock_client.list_objects_v2.return_value = {
+        "Contents": [{"Key": "file.json", "Size": 10, "LastModified": MagicMock(isoformat=lambda: "2025-01-01T00:00:00")}]
+    }
+    mock_get_client.return_value = mock_client
+
+    response = client.get("/data")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["count"] == 1
+    assert data["files"][0]["filename"] == "file.json"
+
+
+@patch("flask_app.get_s3_client")
+def test_list_data_no_client(mock_get_client, client):
+    mock_get_client.side_effect = RuntimeError("S3 client not initialized")
     response = client.get("/data")
     assert response.status_code == 503
 
@@ -69,31 +95,36 @@ def test_list_data_no_client(client):
 # ---------------------------------------------------------------------
 # Get Data
 # ---------------------------------------------------------------------
-@patch("flask_app.s3_client")
-def test_get_data_success(mock_s3, client):
-    mock_response = {
+@patch("flask_app.get_s3_client")
+def test_get_data_success(mock_get_client, client):
+    mock_client = MagicMock()
+    mock_client.get_object.return_value = {
         "Body": MagicMock(read=MagicMock(return_value=json.dumps({"a": 1}).encode("utf-8")))
     }
-    mock_s3.get_object.return_value = mock_response
+    mock_get_client.return_value = mock_client
+
     response = client.get("/data/test.json")
     assert response.status_code == 200
     data = response.get_json()
     assert data["data"] == {"a": 1}
 
 
-@patch("flask_app.s3_client")
-def test_get_data_not_found(mock_s3, client):
+@patch("flask_app.get_s3_client")
+def test_get_data_not_found(mock_get_client, client):
     from botocore.exceptions import ClientError
+    mock_client = MagicMock()
     error = ClientError({"Error": {"Code": "NoSuchKey"}}, "get_object")
-    mock_s3.get_object.side_effect = error
+    mock_client.get_object.side_effect = error
+    mock_get_client.return_value = mock_client
 
     response = client.get("/data/missing.json")
     assert response.status_code == 404
     assert response.get_json()["error"] == "File not found"
 
 
-@patch("flask_app.s3_client", None)
-def test_get_data_no_client(client):
+@patch("flask_app.get_s3_client")
+def test_get_data_no_client(mock_get_client, client):
+    mock_get_client.side_effect = RuntimeError("S3 client not initialized")
     response = client.get("/data/test.json")
     assert response.status_code == 503
 
@@ -101,17 +132,21 @@ def test_get_data_no_client(client):
 # ---------------------------------------------------------------------
 # Delete Data
 # ---------------------------------------------------------------------
-@patch("flask_app.s3_client")
-def test_delete_data_success(mock_s3, client):
-    mock_s3.delete_object.return_value = {}
+@patch("flask_app.get_s3_client")
+def test_delete_data_success(mock_get_client, client):
+    mock_client = MagicMock()
+    mock_client.delete_object.return_value = {}
+    mock_get_client.return_value = mock_client
+
     response = client.delete("/data/sample.json")
     assert response.status_code == 200
     data = response.get_json()
     assert "File deleted successfully" in data["message"]
 
 
-@patch("flask_app.s3_client", None)
-def test_delete_data_no_client(client):
+@patch("flask_app.get_s3_client")
+def test_delete_data_no_client(mock_get_client, client):
+    mock_get_client.side_effect = RuntimeError("S3 client not initialized")
     response = client.delete("/data/file.json")
     assert response.status_code == 503
 
