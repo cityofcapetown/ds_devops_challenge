@@ -37,12 +37,22 @@ verify_deploy () {
 
 set_rollback () {
     $CONTAINER_CMD stop "$APP_NAME"
-    $CONTAINER_CMD rename "$APP_NAME" "$APP_NAME-rollback-$(date +%s)"
+    APP_ROLLBACK_CONTAINER="$APP_NAME-rollback-$(date +%s)"
+    $CONTAINER_CMD rename "$APP_NAME" "$APP_ROLLBACK_CONTAINER"
+    echo "INFO: Rollback flask_app '$APP_ROLLBACK_CONTAINER'"
+    printf "%s" "$APP_ROLLBACK_CONTAINER" > .previous 
+}
+
+do_rollback () {
+    $CONTAINER_CMD stop "$APP_NAME" || echo "INFO: $APP_NAME not running"
+    APP_ROLLBACK_CONTAINER=$(cat .previous)
+    $CONTAINER_CMD start "$APP_ROLLBACK_CONTAINER"
+    echo "INFO: Rolled back to previous running flask_app '$APP_ROLLBACK_CONTAINER'"
 }
 
 main () {
     if [ $# -eq 0 ]; then
-        echo "Usage: $0 <all|check|lint|build|deploy|verify>" >&2
+        echo "Usage: $0 <all|check|lint|build|deploy|verify|rollback>" >&2
         exit 1  
     fi
     cmd="$1"
@@ -63,6 +73,9 @@ main () {
             ;;
         verify) 
             verify_deploy
+            ;;
+        rollback)
+            do_rollback
             ;;
         all)
             env_check
