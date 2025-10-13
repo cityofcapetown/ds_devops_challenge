@@ -50,6 +50,18 @@ def ensure_bucket_exists():
         print(f"Created bucket: {BUCKET_NAME}")
 
 
+# Initialize bucket before first request
+@app.before_request
+def initialize_storage():
+    """Initialize storage on first request"""
+    if not hasattr(app, '_bucket_initialized'):
+        try:
+            ensure_bucket_exists()
+            app._bucket_initialized = True
+        except Exception as e:
+            print(f"Warning: Could not ensure bucket exists: {e}")
+
+
 @app.route('/health', methods=['GET'])
 def health_check():
     """Health check endpoint"""
