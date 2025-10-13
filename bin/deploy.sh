@@ -25,11 +25,19 @@ build_image () {
 }
 
 deploy_stack () {
+    if [ "$(${CONTAINER_CMD} ps -aq -f name=^"$APP_NAME"$)" ]; then
+        set_rollback
+    fi
     ./bin/deploy-app.sh "$APP_NAME" "$IMAGE_TAG"
 }
 
 verify_deploy () {
     ./bin/health-check.sh check
+}
+
+set_rollback () {
+    $CONTAINER_CMD stop "$APP_NAME"
+    $CONTAINER_CMD rename "$APP_NAME" "$APP_NAME-rollback-$(date +%s)"
 }
 
 main () {

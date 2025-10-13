@@ -37,9 +37,9 @@ start_container () {
     fi
 
     _start_wait_count=0
-    until [ ! "$(is_service_healthy "$_start_name")" ]; do
+    until is_service_healthy "$_start_name"; do
         if [ $_start_wait_count -ge "$RETRIES_MAX" ]; then
-            echo "ERROR: Waited $((RETRIES*_start_wait_count))s for '$_start_name' to be healthy..." >&2
+            echo "ERROR: Waited $((RETRIES_TIMEOUT*_start_wait_count))s for '$_start_name' to be healthy..." >&2
             return 1            
         fi
         echo "INFO: Waiting for '$_start_name' service to be healthy..."
