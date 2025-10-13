@@ -34,9 +34,26 @@ check_service () {
     fi
 }
 
+check_storage_connected () {
+    response=$(curl -sf "http://localhost:$APP_PORT/storage/health" || true)
+    if [ -z "$response" ]; then
+        echo "ERROR: No response from storage/health"
+        exit 1
+    fi
+    status=$(echo "$response" | grep -o '"status":"[^"]*' | cut -d'"' -f4)
+    storage=$(echo "$response" | grep -o '"storage":"[^"]*' | cut -d'"' -f4)
+    if [ "$status" = "healthy" ] && [ "$storage" = "connected" ]; then
+        echo "INFO: Storage: '$storage', status: '$status'"
+        return 0
+    fi
+    echo "ERROR: Storage: '$storage', status: '$status'"
+    exit 1
+}
+
 main () {
     check_service minio
     check_service "$APP_NAME"
+    check_storage_connected
 }
 
 if [ $# -eq 1 ]; then
