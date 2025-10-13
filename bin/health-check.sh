@@ -1,46 +1,60 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_CONTAINER="flask-minio-app"
+APP_CONTAINER="data-app"
 APP_URL="http://localhost:5000"
 TEST_FILE="health_test.json"
 
 log() { echo -e "\033[1;34m[HEALTH]\033[0m $*"; }
+warn() { echo -e "\033[1;33m[WARN]\033[0m $*"; }
 error() { echo -e "\033[1;31m[ERROR]\033[0m $*" >&2; exit 1; }
 
-# Check that containers are running
+# ================== CONTAINER CHECK ==================
 log "Checking running containers..."
 for c in minio "$APP_CONTAINER"; do
   if ! docker ps --format '{{.Names}}' | grep -q "^${c}$"; then
     error "Container ${c} is not running."
   fi
 done
-log "Containers are running."
+log "All required containers are running."
 
-# Check Flask health
+# ================== FLASK HEALTH CHECK ==================
 log "Checking Flask app health..."
 if ! curl -sf "${APP_URL}/health" >/dev/null; then
   error "Flask app health check failed."
 fi
 log "Flask app is healthy."
 
-# Check MinIO connectivity via /storage/health
-log "Checking MinIO connectivity..."
+# ================== MINIO CONNECTIVITY CHECK ==================
+log "Checking MinIO connectivity via Flask app..."
 if ! curl -sf "${APP_URL}/storage/health" | grep -q '"status":"healthy"'; then
   error "Flask app cannot connect to MinIO."
 fi
 log "MinIO connection verified."
 
-# Upload sample data
-log "Uploading test data..."
-curl -sf -X POST "${APP_URL}/data" -H "Content-Type: application/json" -d '{"test":"health-check"}' >/dev/null || error "Upload failed."
+# ================== UPLOAD TEST DATA ==================
+log "Uploading test data to verify MinIO..."
+UPLOAD_RESPONSE=$(curl -sf -X POST "${APP_URL}/data" \
+  -H "Content-Type: application/json" \
+  -d '{"health_check":"ok"}') || error "Upload failed."
 
-# List data to verify
-log "Verifying uploaded data..."
-if ! curl -sf "${APP_URL}/data" | grep -q '"filename":"data_'; then
-  error "Uploaded data not found in bucket."
+FILENAME=$(echo "$UPLOAD_RESPONSE" | python3 -c "import sys, json; print(json.load(sys.stdin)['filename'])" 2>/dev/null || true)
+if [[ -z "$FILENAME" ]]; then
+  error "Failed to retrieve uploaded filename from response."
 fi
-log "Data upload and verification succeeded."
+log "Test data uploaded as: $FILENAME"
 
-log "✅ Health check passed."
+# ================== VERIFY UPLOAD ==================
+log "Verifying uploaded test data..."
+LIST_RESPONSE=$(curl -sf "${APP_URL}/data")
+if ! echo "$LIST_RESPONSE" | grep -q "\"filename\":\"$FILENAME\""; then
+  error "Uploaded test data not found in bucket."
+fi
+log "Uploaded test data verified successfully."
+
+# ================== CLEANUP TEST DATA ==================
+log "Cleaning up test data..."
+curl -sf -X DELETE "${APP_URL}/data/$FILENAME" >/dev/null || warn "Failed to delete test data. Manual cleanup may be required."
+
+log "Health check passed successfully."
 exit 0

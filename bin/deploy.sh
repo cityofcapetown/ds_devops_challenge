@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # ================== CONFIG ==================
-APP_IMAGE="flask-minio-app"
+APP_IMAGE="data-app"
 APP_TAG="latest"
 BACKUP_TAG="rollback"
 PYTHON_FILES="./resources"
@@ -10,7 +10,7 @@ DEPLOY_SCRIPT="./bin/deploy-app.sh"
 TEST_SCRIPT="./bin/test.sh"
 HEALTH_SCRIPT="./bin/health-check.sh"
 VENV_DIR=".venv"
-CONTAINER_NAME="flask-minio-app"
+CONTAINER_NAME="data-app"
 FLASK_PORT=5000
 
 # ================== FUNCTIONS ==================
@@ -27,17 +27,23 @@ rollback() {
   if docker image inspect "${APP_IMAGE}:${BACKUP_TAG}" >/dev/null 2>&1; then
     docker tag "${APP_IMAGE}:${BACKUP_TAG}" "${APP_IMAGE}:${APP_TAG}"
     docker rm -f "${CONTAINER_NAME}" || true
-    docker run -d --name "${CONTAINER_NAME}" -p ${FLASK_PORT}:${FLASK_PORT} "${APP_IMAGE}:${APP_TAG}" || warn "Rollback failed!"
+    log "Restarting previous container..."
+    docker run -d --name "${CONTAINER_NAME}" -p ${FLASK_PORT}:${FLASK_PORT} "${APP_IMAGE}:${APP_TAG}" || warn "Rollback container failed!"
   else
     warn "No backup image found, cannot rollback."
   fi
 }
 
+# ================== CHECK DEPENDENCIES ==================
+check_dependency docker
+check_dependency curl
+check_dependency python3
+check_dependency pip3
+
 # ================== OS DETECTION ==================
 OS_TYPE=$(uname -s)
 log "Detected OS: $OS_TYPE"
 
-# ================== PYTHON ENV SETUP ==================
 USE_VENV=false
 if [[ "$OS_TYPE" == "Linux" ]]; then
     if python3 -m venv --help >/dev/null 2>&1; then
@@ -54,16 +60,16 @@ elif [[ "$OS_TYPE" == MINGW* || "$OS_TYPE" == MSYS* || "$OS_TYPE" == CYGWIN* ]];
     log "Windows detected, will use --user Python installs"
 fi
 
-# ================== INSTALL/UPGRADE DEPENDENCIES ==================
+# ================== INSTALL PYTHON DEPENDENCIES ==================
 install_python_deps() {
     if $USE_VENV; then
-        log "Installing dependencies in virtual environment..."
+        log "Installing Python dependencies in virtual environment..."
         pip install --upgrade pip setuptools wheel
         pip install -r "$PYTHON_FILES/requirements.txt"
         pip install flake8 pytest pytest-flask pytest-mock
         export PATH="$VENV_DIR/bin:$PATH"
     else
-        log "Installing dependencies with --user..."
+        log "Installing Python dependencies for user..."
         python3 -m pip install --user --upgrade pip setuptools wheel
         python3 -m pip install --user -r "$PYTHON_FILES/requirements.txt"
         python3 -m pip install --user flake8 pytest pytest-flask pytest-mock
@@ -71,15 +77,15 @@ install_python_deps() {
     fi
 }
 
-# ================== LINT PYTHON CODE (OPTIONAL) ==================
+# ================== OPTIONAL: LINTING ==================
 # install_python_deps
-# log "Running Python linting..."
-# flake8 "$PYTHON_FILES" || error "Linting failed. Fix issues before deploying."
+# log "Running linting..."
+# flake8 "$PYTHON_FILES" || error "Linting failed"
 
-# ================== RUN TESTS (OPTIONAL) ==================
+# ================== OPTIONAL: RUN TESTS ==================
 # install_python_deps
 # log "Running tests..."
-# pytest || error "Tests failed. Aborting deployment."
+# bash "$TEST_SCRIPT" || error "Tests failed. Aborting deployment."
 
 # ================== BACKUP EXISTING IMAGE ==================
 if docker image inspect "${APP_IMAGE}:${APP_TAG}" >/dev/null 2>&1; then
@@ -89,16 +95,16 @@ fi
 
 # ================== BUILD NEW IMAGE ==================
 log "Building new Docker image..."
-docker build -t "${APP_IMAGE}:${APP_TAG}" . || { rollback; error "Build failed."; }
+docker build -t "${APP_IMAGE}:${APP_TAG}" . || { rollback; error "Build failed"; }
 
 # ================== DEPLOY STACK ==================
-log "Deploying stack..."
+log "Deploying stack using ${DEPLOY_SCRIPT}..."
 if ! bash "$DEPLOY_SCRIPT"; then
   rollback
   error "Deployment failed. Rolled back to previous version."
 fi
 
-# ================== HEALTH CHECK ==================
+# ================== POST-DEPLOYMENT HEALTH CHECK ==================
 install_python_deps
 log "Running post-deployment health checks..."
 if ! bash "$HEALTH_SCRIPT"; then
