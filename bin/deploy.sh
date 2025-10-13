@@ -29,7 +29,7 @@ deploy_stack () {
 }
 
 verify_deploy () {
-    sleep 1
+    ./bin/health-check.sh check
 }
 
 main () {
