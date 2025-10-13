@@ -6,7 +6,7 @@ A simple Flask application that interacts with Minio S3 storage
 import os
 import json
 from datetime import datetime
-from flask import Flask, jsonify, request
+from flask import Flask, current_app, jsonify, request
 import boto3
 from botocore.exceptions import ClientError
 
@@ -19,11 +19,9 @@ MINIO_SECRET_KEY = os.getenv('MINIO_SECRET_KEY', 'minioadmin')
 BUCKET_NAME = os.getenv('BUCKET_NAME', 'analytics-data')
 
 
-def get_s3_client():
-    """
-    Create and return an S3 client for Minio
-    NOTE: This is intentionally inefficient - creating a new client on each call
-    """
+
+def init_s3_client():
+    """Initialize a S3 client for Minio"""
     return boto3.client(
         's3',
         endpoint_url=f'http://{MINIO_ENDPOINT}',
@@ -31,6 +29,16 @@ def get_s3_client():
         aws_secret_access_key=MINIO_SECRET_KEY,
         region_name='us-east-1'
     )
+
+
+def get_s3_client():
+    """Return or initialize S3 client for Minio"""
+    if 'S3_CLIENT' not in current_app.config:
+        current_app.config['S3_CLIENT'] = None
+
+    if current_app.config['S3_CLIENT'] is None:
+        current_app.config['S3_CLIENT'] = init_s3_client()
+    return current_app.config['S3_CLIENT']
 
 
 def ensure_bucket_exists():
