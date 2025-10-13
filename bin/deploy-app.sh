@@ -61,7 +61,7 @@ main () {
         -e "MINIO_VOLUMES=$MINIO_VOLUMES" \
         --health-cmd "curl -f http://localhost:9000/minio/health/live || exit 1" || exit 1
 
-    start_container "$1" "$1:$2" "$1" 4 || exit 1
+    start_container "$1" "$1:$2" "$1" 4 -p "$APP_PORT":5000 || exit 1
 
     echo "Services running..."
 }
