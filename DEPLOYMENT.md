@@ -103,9 +103,10 @@ docker ps
 ```
 You should see:
 ```buildoutcfg
-CONTAINER ID   IMAGE        NAME      STATUS         PORTS
-xxxxxx         flask-minio-app      Up        0.0.0.0:5000
-xxxxxx         minio/minio  Up        0.0.0.0:9000
+CONTAINER ID   IMAGE        NAME       STATUS         PORTS
+xxxxxx         data-app     data-app   Up             0.0.0.0:5000
+xxxxxx         minio/minio  minio      Up             0.0.0.0:9000, 0.0.0.0:9001
+
 ```
 Check Application Health
 ```buildoutcfg
@@ -117,18 +118,18 @@ How to Perform a Rollback
 If a new deployment fails, rollback to the previous stable image:
 Step 1: Stop the Faulty Container
 ```buildoutcfg
-docker stop flask-minio-app  || true
-docker rm flask-minio-app  || true
+docker stop data-app || true
+docker rm data-app   || true
 ```
 Step 2: Run Previous Stable Version
 
 ```buildoutcfg
 docker run -d \
-  --name flask-minio-app \
-  --network datahub-net \
+  --name data-app \
+  --network app-network \
   -p 5000:5000 \
   -e MINIO_ENDPOINT=minio:9000 \
-  flask-minio-app:previous-stable
+  data-app:previous-stable
 ```
 
 Verify Health
