@@ -3,6 +3,7 @@ set -e
 
 . bin/config.env
 . bin/build-image.sh
+. bin/health-check.sh
 
 ensure_bridge_network () {
     if docker network ls --format '{{.Name}}' | grep -q "^$1$"; then
@@ -45,21 +46,6 @@ start_container () {
         _start_wait_count=$((_start_wait_count+1))
         sleep "$RETRIES_TIMEOUT"
     done
-}
-
-is_service_running () {
-    if [ "$($CONTAINER_CMD ps -q -f name=^"$1"$)" ]; then
-        return 0        
-    fi
-    return 1
-}
-
-is_service_healthy () {
-
-    if [ "$(docker inspect -f '{{.State.Health.Status}}' "$1")" = "healthy" ]; then
-        return 0
-    fi
-    return 1
 }
 
 main () {
